@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>با هم گوش بدیم</title>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;min-height:100vh;background:#1f1a4d;color:#f4f1ff;font-family:Vazirmatn,Tahoma,sans-serif;text-align:center}
+main{max-width:360px;margin:auto;padding:28px 20px}
+h1{font-size:28px;margin:0 0 20px}
+.disc{width:180px;height:180px;margin:0 auto 20px;border-radius:50%;background:radial-gradient(circle,#ffb4a2 0 22%,#0d0a26 23% 30%,#2b2466 31% 33%,#0d0a26 34%);animation:spin 4s linear infinite paused}
+.playing .disc{animation-play-state:running}
+.disc::after{content:"";display:block;width:12px;height:12px;border-radius:50%;background:#f4f1ff;margin:30px auto 0}
+@keyframes spin{to{transform:rotate(360deg)}}
+button,input,.file{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin:6px 0;border-radius:12px;border:0}
+button,.file{display:block;background:#ffb4a2;color:#1f1a4d;font-weight:800;cursor:pointer}
+input[type=text]{text-align:center;direction:ltr}
+input[type=range]{direction:ltr;padding:0;accent-color:#ffb4a2}
+input[type=file]{display:none}
+[hidden]{display:none!important}
+#code{font-size:32px;font-weight:800;letter-spacing:4px;direction:ltr}
+</style>
+</head>
+<body>
+<main>
+<h1>با هم گوش بدیم</h1>
+<div class="disc"></div>
+<p id="status" role="status">یکی اتاق می‌سازه، اون یکی با کد وارد می‌شه.</p>
+
+<section id="lobby">
+  <button id="create">ساخت اتاق</button>
+  <input type="text" id="join" placeholder="ABC123" maxlength="6" aria-label="کد اتاق">
+  <button id="enter">ورود با کد</button>
+</section>
+
+<section id="room" hidden>
+  <div id="code"></div>
+  <label class="file" id="pick">انتخاب آهنگ<input type="file" id="file" accept="audio/*"></label>
+  <p id="name"></p>
+  <input type="range" id="seek" value="0" min="0" max="100" step="0.1" aria-label="زمان آهنگ">
+  <button id="play" disabled>پخش</button>
+</section>
+<audio id="audio" preload="auto"></audio>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+let conn, song, isHost = false;
+const say = t => $('status').textContent = t;
+const send = m => { if (conn && conn.open) conn.send(m); };
+
+function showRoom(code){
+  $('lobby').hidden = true;
+  $('room').hidden = false;
+  $('code').textContent = code;
+}
+
+function load(s){
+  song = s;
+  audio.src = URL.createObjectURL(new Blob([s.data], {type: s.mime}));
+  $('name').textContent = s.name;
+  $('play').disabled = false;
+}
+
+function connect(c){
+  conn = c;
+  c.on('open', () => {
+    say('وصل شدین!');
+    if (isHost && song) send(song);
+  });
+  c.on('data', m => {
+    if (m.type === 'song') { load(m); say('آهنگ رسید. پخش رو بزن.'); }
+    if (m.type === 'ready') sync();
+    if (m.type === 'state') apply(m);
+  });
+  c.on('close', () => say('اتصال قطع شد. صفحه رو دوباره باز کنین.'));
+}
+
+function start(){
+  audio.play().catch(() => say('یه بار دکمه پخش رو بزن تا صدا فعال بشه.'));
+}
+
+function apply(m){
+  if (!song) return;
+  if (Math.abs(audio.currentTime - m.time) > 0.7) audio.currentTime = m.time;
+  if (m.playing && audio.paused) start();
+  if (!m.playing) audio.pause();
+}
+
+function sync(){
+  if (song) send({type:'state', playing: !audio.paused, time: audio.currentTime});
+}
+
+$('create').onclick = () => {
+  isHost = true;
+  const code = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, 'X');
+  say('در حال ساخت اتاق…');
+  const peer = new Peer('listen-' + code);
+  peer.on('open', () => { showRoom(code); say('این کد رو برای دوستت بفرست.'); });
+  peer.on('connection', connect);
+  peer.on('error', () => say('خطا در اتصال. دوباره امتحان کن.'));
+};
+
+$('enter').onclick = () => {
+  const code = $('join').value.trim().toUpperCase();
+  if (code.length !== 6) return say('کد ۶ حرفیه.');
+  say('در حال وصل شدن…');
+  const peer = new Peer();
+  peer.on('open', () => {
+    showRoom(code);
+    $('pick').hidden = true;
+    connect(peer.connect('listen-' + code, {reliable: true}));
+  });
+  peer.on('error', () => say('وصل نشد. کد رو چک کن و صفحه رو دوباره باز کن.'));
+};
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const s = {type:'song', name: f.name, mime: f.type, data: await f.arrayBuffer()};
+  load(s);
+  send(s);
+};
+
+$('play').onclick = () => {
+  if (audio.paused) audio.play().then(sync); else { audio.pause(); sync(); }
+};
+audio.onloadedmetadata = () => {
+  $('seek').max = audio.duration;
+  if (!isHost) send({type:'ready'});
+};
+audio.ontimeupdate = () => $('seek').value = audio.currentTime;
+$('seek').onchange = e => { audio.currentTime = e.target.value; sync(); };
+audio.onplay = audio.onpause = () => {
+  document.body.classList.toggle('playing', !audio.paused);
+  $('play').textContent = audio.paused ? 'پخش' : 'توقف';
+};
+setInterval(() => { if (isHost && !audio.paused) sync(); }, 4000);
+</script>
+</body>
+</html>

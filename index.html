@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Room</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 10% 5%,#0abab555,transparent 45%),radial-gradient(circle at 90% 90%,#8b5cf666,transparent 45%),#0b1030 ;background-attachment:fixed;color:#eef4ff;font:16px/1.5 Outfit,system-ui,sans-serif}
+.tune{position:fixed;bottom:-50px;pointer-events:none;z-index:0;text-shadow:0 0 12px currentColor;animation:up linear infinite}
+@keyframes up{to{transform:translate(30px,-120vh) rotate(25deg)}}
+.logo{text-align:center;font-size:72px;line-height:1;color:#7dffb3;text-shadow:0 0 26px #0abab5}
+.sub{text-align:center;font-style:italic;opacity:.75;margin:-8px 0 8px}
+progress{width:100%;height:10px;accent-color:#7dffb3}
+main{position:relative;z-index:1;max-width:520px;margin:auto;padding:20px 14px 60px}
+h1{text-align:center;font-size:38px;margin:14px 0;background:linear-gradient(90deg,#0abab5,#7dffb3,#b47cff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.glass{background:#ffffff14;border:1px solid #ffffff33;border-radius:28px;padding:18px;margin:14px 0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:inset 0 1px 0 #ffffff44,0 20px 50px #0006}
+input,button,.add{font:inherit;border-radius:99px;border:1px solid #ffffff33;padding:11px 18px;color:#eef4ff;background:#ffffff12}
+input[type=text]{width:100%;margin:6px 0}
+button,.add{cursor:pointer;background:linear-gradient(120deg,#0abab5,#8b5cf6);font-weight:700}
+.add{display:block;text-align:center}
+input[type=file]{display:none}
+input[type=range]{width:100%;padding:0;accent-color:#7dffb3}
+[hidden]{display:none!important}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.song{width:100%;text-align:left;background:#ffffff10;overflow-wrap:anywhere}
+.song.on{background:linear-gradient(120deg,#0abab5aa,#8b5cf6aa);box-shadow:0 0 24px #0abab566}
+summary{cursor:pointer;color:#7dffb3;margin:6px 12px}
+p{margin:6px 0;overflow-wrap:anywhere}
+:focus-visible{outline:2px solid #7dffb3}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div class="logo" aria-hidden="true">♫</div>
+<h1>Music Room</h1>
+<p class="sub">a quiet room for two</p>
+<p id="status" role="status" style="text-align:center">One creates a room, the other joins with the code.</p>
+<section id="lobby" class="glass">
+  <input type="text" id="nick" placeholder="Your name" maxlength="20">
+  <button id="create">Create room</button>
+  <input type="text" id="join" placeholder="Room code" maxlength="6">
+  <button id="enter">Join with code</button>
+</section>
+<div id="room" hidden>
+  <section class="glass row"><span>Room <b id="code"></b></span><span id="online"></span></section>
+  <section class="glass">
+    <p id="now">Choose a song</p>
+    <input type="range" id="seek" value="0" min="0" max="100" step="0.1" aria-label="Song position">
+    <button id="play">Play</button>
+  </section>
+  <section class="glass">
+    <label class="add">+ Add songs<input type="file" id="file" accept="audio/*" multiple></label>
+    <progress id="bar" max="100" value="0" hidden></progress>
+    <div id="list"></div>
+  </section>
+  <button id="leave">Leave room</button>
+</div>
+<p style="text-align:center;opacity:.5">version 8</p>
+</main>
+<audio id="audio"></audio>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Paste your own two values between the quotes
+const SUPABASE_URL = 'https://glikljbfbcqvtdlbonpw.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_cXIDPa5PvOfpSr0ixm9Ibw_Fh6hEILV';
+
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+const say = t => $('status').textContent = t;
+const el = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text || '', className: cls || ''});
+for (let i = 0; i < 24; i++) {
+  const n = el('span', '♪♫♩♬'[i % 4], 'tune');
+  n.setAttribute('aria-hidden', 'true');
+  Object.assign(n.style, {left: Math.random() * 95 + '%', fontSize: 10 + Math.random() * 16 + 'px',
+    color: ['#0abab5', '#7dffb3', '#b47cff'][i % 3],
+    animationDuration: 12 + Math.random() * 16 + 's', animationDelay: -Math.random() * 25 + 's'});
+  document.body.append(n);
+}
+addEventListener('error', e => say('Something went wrong: ' + e.message));
+function upload(path, file, onPercent){
+  return new Promise(done => {
+    const x = new XMLHttpRequest();
+    x.open('POST', SUPABASE_URL + '/storage/v1/object/songs/' + path);
+    x.setRequestHeader('apikey', SUPABASE_KEY);
+    x.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+    x.setRequestHeader('Content-Type', file.type || 'audio/mpeg');
+    x.upload.onprogress = e => { if (e.lengthComputable) onPercent(Math.floor(e.loaded / e.total * 100)); };
+    x.onload = () => {
+      if (x.status < 300) return done({});
+      let message = 'HTTP ' + x.status;
+      try { message = JSON.parse(x.responseText).message || message; } catch {}
+      done({error: {message}});
+    };
+    x.onerror = () => done({error: {message: 'network problem'}});
+    x.send(file);
+  });
+}
+let db, channel, room, nick, current, songs = [], notes = [];
+const open = new Set(), drafts = {};
+
+async function refresh(){
+  const a = await db.from('songs').select().eq('room', room).order('id');
+  if (a.error) return say('Database error: ' + a.error.message);
+  songs = a.data;
+  const b = songs.length ? await db.from('notes').select().in('song_id', songs.map(s => s.id)).order('id') : {data: []};
+  notes = b.data || [];
+  draw();
+}
+
+function draw(){
+  const typing = document.activeElement?.dataset.song;
+  $('list').replaceChildren(...songs.map(s => {
+    const box = el('div'), btn = el('button', '♪ ' + s.name, 'song' + (current === s.id ? ' on' : ''));
+    btn.onclick = () => { choose(s.id); start(); send(true); };
+    const mine = notes.filter(n => n.song_id === s.id);
+    const d = el('details'), input = el('input');
+    d.open = open.has(s.id);
+    d.ontoggle = () => d.open ? open.add(s.id) : open.delete(s.id);
+    Object.assign(input, {type: 'text', maxLength: 300, placeholder: 'Any thoughts?? (Enter to send)', value: drafts[s.id] || ''});
+    input.dataset.song = s.id;
+    input.dir = 'auto';
+    input.oninput = () => drafts[s.id] = input.value;
+    input.onkeydown = async e => {
+      const body = input.value.trim();
+      if (e.key !== 'Enter' || !body) return;
+      const {error} = await db.from('notes').insert({song_id: s.id, author: nick, body});
+      if (error) return say('Note not sent: ' + error.message);
+      drafts[s.id] = input.value = '';
+      changed();
+    };
+    d.append(el('summary', 'Feedback (' + mine.length + ')'), ...mine.map(n => {
+      const p = el('p', n.author + ': ' + n.body); p.dir = 'auto'; return p;
+    }), input);
+    box.append(btn, d);
+    return box;
+  }));
+  if (typing) document.querySelector('[data-song="' + typing + '"]')?.focus();
+}
+
+function changed(){ channel.send({type: 'broadcast', event: 'changed', payload: {}}); refresh(); }
+
+function choose(id){
+  const s = songs.find(x => x.id === id);
+  if (!s || current === id) return;
+  current = id;
+  audio.src = db.storage.from('songs').getPublicUrl(s.path).data.publicUrl;
+  $('now').textContent = s.name;
+  draw();
+}
+function start(){ audio.play().catch(() => say('Press Play once to enable sound.')); }
+function send(playing){
+  if (current) channel.send({type: 'broadcast', event: 'play', payload: {id: current, playing, time: audio.currentTime}});
+}
+
+async function enter(){
+  nick = $('nick').value.trim() || 'Guest';
+  room = $('join').value.trim().toUpperCase();
+  if (!window.supabase) return say("Couldn't load Supabase. Check your internet or VPN and reload.");
+  if (SUPABASE_URL.startsWith('PASTE')) return say('Add your Supabase URL and key in index.html first.');
+  db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  location.hash = room;
+  try { localStorage.setItem('nick', nick); } catch {}
+  $('lobby').hidden = true;
+  $('room').hidden = false;
+  $('code').textContent = room;
+
+  channel = db.channel('room-' + room, {config: {presence: {key: Math.random().toString(36)}}});
+  channel
+    .on('presence', {event: 'sync'}, () => $('online').textContent = '🟢 ' + Object.keys(channel.presenceState()).length + ' online')
+    .on('broadcast', {event: 'changed'}, refresh)
+    .on('broadcast', {event: 'hello'}, () => { if (!audio.paused) send(true); })
+    .on('broadcast', {event: 'play'}, async ({payload: m}) => {
+      if (!songs.some(s => s.id === m.id)) await refresh();
+      choose(m.id);
+      if (Math.abs(audio.currentTime - m.time) > 1) audio.currentTime = m.time;
+      m.playing ? start() : audio.pause();
+    })
+    .subscribe(async status => {
+      if (status !== 'SUBSCRIBED') return;
+      say('');
+      channel.track({nick});
+      await refresh();
+      channel.send({type: 'broadcast', event: 'hello', payload: {}});
+    });
+}
+
+$('create').onclick = () => { $('join').value = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, 'X'); enter(); };
+$('enter').onclick = () => $('join').value.trim().length === 6 ? enter() : say('The code has 6 characters.');
+$('leave').onclick = () => { location.href = location.pathname; };
+$('file').onchange = async e => {
+  for (const f of e.target.files) {
+    const show = p => { $('bar').hidden = false; $('bar').value = p; say('Uploading ' + f.name + '… ' + p + '%'); };
+    show(0);
+    const path = room + '/' + crypto.randomUUID() + '.' + f.name.split('.').pop().replace(/[^a-z0-9]/gi, '');
+    let {error} = await upload(path, f, show);
+    if (!error) ({error} = await db.from('songs').insert({room, name: f.name, path}));
+    if (error) { $('bar').hidden = true; return say('Upload failed: ' + error.message); }
+    changed();
+  }
+  $('bar').hidden = true;
+  say('');
+  e.target.value = '';
+};
+$('play').onclick = () => {
+  if (!current) return say('Pick a song first.');
+  if (audio.paused) { start(); send(true); } else { audio.pause(); send(false); }
+};
+audio.onplay = audio.onpause = () => $('play').textContent = audio.paused ? 'Play' : 'Pause';
+audio.onloadedmetadata = () => $('seek').max = audio.duration;
+audio.ontimeupdate = () => $('seek').value = audio.currentTime;
+$('seek').onchange = e => { audio.currentTime = e.target.value; send(!audio.paused); };
+
+try { $('nick').value = localStorage.getItem('nick') || ''; } catch {}
+$('join').value = location.hash.slice(1);
+</script>
+</body>
+</html>

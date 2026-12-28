@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Listen Together</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital@0;1&display=swap" rel="stylesheet">
+<style>
+:root{--g:#c9a45c;--l:#f0dca8;--ink:#e8ddc4}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#2a1f0e 0,#0b0907 45%,#000 100%);color:var(--ink);font:18px/1.6 'EB Garamond',Georgia,serif;text-align:center;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 18%,#e7a84a2e,transparent 45%);animation:flicker 4s ease-in-out infinite}
+@keyframes flicker{30%{opacity:.7}55%{opacity:1}75%{opacity:.8}}
+#dust i{position:fixed;bottom:-10px;width:3px;height:3px;border-radius:50%;background:var(--l);opacity:0;pointer-events:none;animation:rise 14s linear infinite}
+@keyframes rise{20%{opacity:.5}100%{transform:translate(40px,-105vh);opacity:0}}
+main{position:relative;max-width:430px;margin:24px auto;width:calc(100% - 24px);padding:34px 24px;border:1px solid var(--g);outline:1px solid #c9a45c66;outline-offset:6px;background:#0c0a07e6;box-shadow:0 30px 80px #000;animation:open 1.4s ease both}
+@keyframes open{from{opacity:0;transform:translateY(20px)}}
+h1,h2{font-family:Cinzel,Georgia,serif;font-weight:700;color:var(--l);margin:0}
+h1{font-size:32px;background:linear-gradient(100deg,#9c7a37 30%,#fff1c4 50%,#9c7a37 70%) 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 7s linear infinite}
+@keyframes shine{to{background-position:-250% 0}}
+h2{font-size:19px;margin-top:26px}
+.sub{font-style:italic;color:#b9a982;margin:4px 0}
+.rule{color:var(--g);letter-spacing:8px;margin:6px 0}
+.seal{position:relative;width:170px;height:170px;margin:20px auto;border-radius:50%;border:3px double var(--g);display:grid;place-items:center}
+.note{font-size:86px;line-height:1;color:var(--g);text-shadow:0 0 24px #c9a45c88}
+.seal::before,.seal::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid var(--g);opacity:0}
+.playing .seal::before,.playing .seal::after{animation:ring 2.8s ease-out infinite}
+.playing .seal::after{animation-delay:1.4s}
+@keyframes ring{from{opacity:.8}to{opacity:0;transform:scale(1.35)}}
+.playing .note{animation:sway 2.4s ease-in-out infinite alternate}
+@keyframes sway{from{transform:rotate(-8deg)}to{transform:rotate(8deg) translateY(-6px)}}
+button,.file,input[type=text]{display:block;width:100%;margin:10px 0;padding:12px;font:inherit;border:1px solid var(--g);background:transparent;color:var(--l);text-align:center}
+button,.file{font-family:Cinzel,Georgia,serif;font-size:15px;cursor:pointer;transition:.35s}
+button:hover:enabled,.file:hover{background:var(--g);color:#0b0907;box-shadow:0 0 22px #c9a45c77}
+button:disabled{opacity:.4;cursor:default}
+input[type=range]{width:100%;accent-color:var(--g)}
+input[type=file]{display:none}
+[hidden]{display:none!important}
+#code{font:700 32px Cinzel,serif;color:var(--l);letter-spacing:8px}
+#name{font-style:italic;overflow-wrap:anywhere}
+#log{height:180px;overflow-y:auto;margin-top:8px;padding:10px 12px;text-align:left;overflow-wrap:anywhere;background:repeating-linear-gradient(#14100a 0 27px,#c9a45c22 27px 28px) local}
+#log p{margin:0;line-height:28px;animation:open .6s ease both}
+:focus-visible{outline:2px solid var(--l);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Listen Together</h1>
+<p class="sub">a quiet room for two</p>
+<div class="rule" aria-hidden="true">✦❦✦</div>
+<div class="seal" aria-hidden="true"><div class="note">♫</div></div>
+<p id="status" role="status">One creates a room, the other joins with the code.</p>
+
+<section id="lobby">
+  <button id="create">Create room</button>
+  <input type="text" id="join" placeholder="ABC123" maxlength="6" aria-label="Room code">
+  <button id="enter">Join with code</button>
+</section>
+
+<section id="room" hidden>
+  <div id="code"></div>
+  <label class="file" id="pick">Choose a song<input type="file" id="file" accept="audio/*"></label>
+  <p id="name"></p>
+  <input type="range" id="seek" value="0" min="0" max="100" step="0.1" aria-label="Song position">
+  <button id="play" disabled>Play</button>
+  <h2>Any thoughts??</h2>
+  <div id="log" aria-live="polite"></div>
+  <input type="text" id="msg" maxlength="300" placeholder="Write a note…" aria-label="Note">
+  <button id="post">Send</button>
+</section>
+<audio id="audio" preload="auto"></audio>
+</main>
+<div id="dust" aria-hidden="true"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+for (let i = 0; i < 22; i++) {
+  const d = document.createElement('i');
+  d.style.left = Math.random() * 100 + '%';
+  d.style.animationDelay = -Math.random() * 14 + 's';
+  $('dust').append(d);
+}
+let conn, song, isHost = false;
+const notes = [];
+function addNote(who, text){
+  notes.push({who, text});
+  const p = document.createElement('p');
+  p.textContent = (who === (isHost ? 'host' : 'guest') ? 'You: ' : 'Friend: ') + text;
+  $('log').append(p);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+const say = t => $('status').textContent = t;
+const send = m => { if (conn && conn.open) conn.send(m); };
+
+function showRoom(code){
+  $('lobby').hidden = true;
+  $('room').hidden = false;
+  $('code').textContent = code;
+}
+
+function load(s){
+  song = s;
+  audio.src = URL.createObjectURL(new Blob([s.data], {type: s.mime}));
+  $('name').textContent = s.name;
+  $('play').disabled = false;
+}
+
+const CHUNK = 15000;
+let incoming, sending = 0;
+async function sendSong(s){
+  const c = conn, id = ++sending;
+  if (!c || !c.open) return;
+  c.send({type:'meta', name: s.name, mime: s.mime, size: s.data.byteLength});
+  for (let at = 0; at < s.data.byteLength; at += CHUNK) {
+    while (c.open && c.dataChannel.bufferedAmount > 500000) await new Promise(ok => setTimeout(ok, 50));
+    if (id !== sending || !c.open) return;
+    c.send({type:'part', data: s.data.slice(at, at + CHUNK)});
+  }
+}
+
+function receive(m){
+  if (m.type === 'meta') {
+    audio.pause();
+    song = null;
+    $('play').disabled = true;
+    incoming = {name: m.name, mime: m.mime, size: m.size, parts: [], got: 0};
+  }
+  if (m.type === 'part' && incoming) {
+    incoming.parts.push(m.data);
+    incoming.got += m.data.byteLength;
+    say('Receiving song… ' + Math.floor(incoming.got / incoming.size * 100) + '%');
+    if (incoming.got >= incoming.size) {
+      load({name: incoming.name, mime: incoming.mime, data: new Blob(incoming.parts)});
+      incoming = null;
+      say('Song received. Press Play.');
+    }
+  }
+}
+
+function connect(c){
+  conn = c;
+  c.on('open', () => {
+    say("You're connected!");
+    if (isHost) notes.forEach(n => send({type:'note', ...n}));
+    if (isHost && song) sendSong(song);
+  });
+  c.on('data', m => {
+    receive(m);
+    if (m.type === 'ready') sync();
+    if (m.type === 'note') addNote(m.who, m.text);
+    if (m.type === 'state') apply(m);
+  });
+  c.on('close', () => say('Disconnected. Reload the page.'));
+}
+
+function start(){
+  audio.play().catch(() => say('Press Play once to enable sound.'));
+}
+
+function apply(m){
+  if (!song) return;
+  if (Math.abs(audio.currentTime - m.time) > 0.7) audio.currentTime = m.time;
+  if (m.playing && audio.paused) start();
+  if (!m.playing) audio.pause();
+}
+
+function sync(){
+  if (song) send({type:'state', playing: !audio.paused, time: audio.currentTime});
+}
+
+$('create').onclick = () => {
+  isHost = true;
+  const code = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, 'X');
+  say('Creating room…');
+  const peer = new Peer('listen-' + code);
+  peer.on('open', () => { showRoom(code); say('Send this code to your friend.'); });
+  peer.on('connection', connect);
+  peer.on('error', () => say('Connection error. Try again.'));
+};
+
+$('enter').onclick = () => {
+  const code = $('join').value.trim().toUpperCase();
+  if (code.length !== 6) return say('The code has 6 characters.');
+  say('Connecting…');
+  const peer = new Peer();
+  peer.on('open', () => {
+    showRoom(code);
+    $('pick').hidden = true;
+    connect(peer.connect('listen-' + code, {reliable: true}));
+  });
+  peer.on('error', () => say("Couldn't connect. Check the code and reload."));
+};
+
+function post(){
+  const text = $('msg').value.trim();
+  if (!text) return;
+  if (!isHost && !(conn && conn.open)) return say('Not connected yet.');
+  const who = isHost ? 'host' : 'guest';
+  addNote(who, text);
+  send({type:'note', who, text});
+  $('msg').value = '';
+}
+$('post').onclick = post;
+$('msg').onkeydown = e => { if (e.key === 'Enter') post(); };
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const s = {type:'song', name: f.name, mime: f.type, data: await f.arrayBuffer()};
+  load(s);
+  sendSong(s);
+};
+
+$('play').onclick = () => {
+  if (audio.paused) audio.play().then(sync); else { audio.pause(); sync(); }
+};
+audio.onloadedmetadata = () => {
+  $('seek').max = audio.duration;
+  if (!isHost) send({type:'ready'});
+};
+audio.ontimeupdate = () => $('seek').value = audio.currentTime;
+$('seek').onchange = e => { audio.currentTime = e.target.value; sync(); };
+audio.onplay = audio.onpause = () => {
+  document.body.classList.toggle('playing', !audio.paused);
+  $('play').textContent = audio.paused ? 'Play' : 'Pause';
+};
+setInterval(() => { if (isHost && !audio.paused) sync(); }, 4000);
+</script>
+</body>
+</html>
